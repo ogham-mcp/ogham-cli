@@ -6,6 +6,23 @@ repo](https://github.com/ogham-mcp/ogham-mcp).
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
 
+## v0.14.1 (2026-12-02)
+
+Dependency updates only. No change to commands, flags or output.
+
+### Dependencies
+
+- `modernc.org/sqlite` 1.62.0 → 1.63.0, the pure-Go SQLite behind the
+  embedding cache. Upstream fixes a panic in read-only VFSes made with
+  `vfs.New`; ogham-cli does not use one. (#77)
+- `github.com/modelcontextprotocol/go-sdk` 1.8.0 → 1.9.0. Upstream
+  tightens MCP spec compliance (standard JSON-RPC error codes, exact JSON
+  number decoding) and removes seven `MCPGODEBUG` flags added in v1.7.0;
+  ogham-cli sets none of them. (#77)
+- `github.com/jackc/pgx/v5` 5.12.0 → 5.13.0 and `github.com/a-h/templ`
+  0.3.1100 → 0.3.1118. (#72)
+- CI: `actions/setup-go` 7.0.0 → 7.1.0. (#75)
+
 ## v0.14.0 (2026-11-19)
 
 The recall hooks now inject a labelled, dated block instead of a plain
