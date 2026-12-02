@@ -31,6 +31,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # The script lives in the repo, so it has to be checked out. On
+      # workflow_run this checks out the DEFAULT branch, never the PR's code.
+      # Without it every run failed with exit 127 (script not found), which
+      # dry-running the script by hand could not catch.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Re-run once if the only failures are jobs that never started
         env:
           GH_TOKEN: ${{ github.token }}
