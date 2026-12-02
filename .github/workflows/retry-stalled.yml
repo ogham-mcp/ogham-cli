@@ -1,0 +1,39 @@
+name: retry stalled jobs
+
+# TBU-309. A GitHub-hosted macOS runner sometimes gets a job assigned and
+# never starts it: the job records ZERO steps, is cancelled exactly 15
+# minutes later, and has no log (the download 404s). Three of these hit
+# required checks on #72 and #77; a manual re-run passed every time.
+#
+# This re-runs the failed jobs of a `test` run ONCE, and only when every
+# non-successful job is such a zero-step cancellation. A job that ran even
+# one step and then failed or was cancelled is a real result, so the run is
+# left alone and nobody's test failure gets retried into a pass.
+#
+# Safe on PRs from forks and Dependabot: workflow_run runs the base repo's
+# copy of this file and never checks out PR code; it only reads job
+# metadata and calls the re-run API.
+
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run once if the only failures are jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: ./scripts/retry-stalled-jobs.sh
