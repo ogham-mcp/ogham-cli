@@ -6,6 +6,25 @@ repo](https://github.com/ogham-mcp/ogham-mcp).
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
 
+## v0.14.2 (2026-12-02)
+
+### Fixed
+
+- **Setting a profile TTL in native mode failed on a tenant-isolated
+  database.** `ogham-mcp` 0.21.1 added opt-in tenant isolation for
+  Postgres-direct installs (`sql/schema_postgres_rls.sql`). It makes
+  profile settings per-tenant, and the native TTL write named its conflict
+  target in a way that no longer matched, so it failed with
+  `no unique or exclusion constraint matching the ON CONFLICT specification`.
+  It now names the constraint, as the Python server does. Installs without
+  tenant isolation behave the same. (#80)
+
+### CI
+
+- A test job that a macOS runner was assigned but never started (no steps,
+  cancelled after exactly 15 minutes, no log) is now re-run once
+  automatically. A job that ran and failed is never retried. (#79)
+
 ## v0.14.1 (2026-12-02)
 
 Dependency updates only. No change to commands, flags or output.
