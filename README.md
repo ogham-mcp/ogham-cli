@@ -167,7 +167,7 @@ curl -sSL https://raw.githubusercontent.com/ogham-mcp/ogham-cli/main/install.sh 
 Pin a specific release, change the install dir, or install under a different name:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/ogham-mcp/ogham-cli/main/install.sh | bash -s -- --version v0.13.1
+curl -sSL https://raw.githubusercontent.com/ogham-mcp/ogham-cli/main/install.sh | bash -s -- --version v0.14.2
 INSTALL_DIR=/usr/local/bin curl -sSL https://raw.githubusercontent.com/ogham-mcp/ogham-cli/main/install.sh | bash
 curl -sSL https://raw.githubusercontent.com/ogham-mcp/ogham-cli/main/install.sh | bash -s -- --name omcli
 ```
@@ -498,6 +498,15 @@ does not apply in that specific case.
 The v0.5 store path is pure DML, so the pooler is fine for every
 day-to-day `ogham store` call regardless of which of the three routes
 you configure.
+
+**Tenant isolation (v0.14.2+).** `ogham-mcp` 0.21.1 added opt-in tenant
+isolation for direct Postgres: one database, several tenants, each with its
+own login role, separated by row-level security
+([setup](https://github.com/ogham-mcp/ogham-mcp/blob/main/docs/postgres-tenant-isolation.md)).
+Native mode works against such a database when `DATABASE_URL` logs in as
+the tenant's role; the tenant comes from that role, so there is nothing to
+configure in `ogham-cli`. Use v0.14.2 or later: older releases fail on
+`ogham profile ttl <name> <days>` there.
 
 ## Tips for enterprise / locked-down machines
 

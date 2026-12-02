@@ -191,10 +191,14 @@ func setProfileTTLPostgres(ctx context.Context, cfg *Config, profile string, ttl
 		ttlArg = ttlDays
 	}
 	var ttl *int
+	// Named constraint rather than a column list: ogham-mcp's opt-in tenant
+	// isolation re-keys this table to (tenant_id, profile) under the same
+	// name, so a column list would match nothing there (TBU-312).
 	err = conn.QueryRow(ctx, `
 		INSERT INTO profile_settings (profile, ttl_days)
 		VALUES ($1, $2)
-		ON CONFLICT (profile) DO UPDATE SET ttl_days = EXCLUDED.ttl_days, updated_at = now()
+		ON CONFLICT ON CONSTRAINT profile_settings_pkey
+		DO UPDATE SET ttl_days = EXCLUDED.ttl_days, updated_at = now()
 		RETURNING ttl_days`,
 		profile, ttlArg).Scan(&ttl)
 	if err != nil {
