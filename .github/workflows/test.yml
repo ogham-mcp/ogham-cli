@@ -25,7 +25,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Ubuntu only. macOS was here from April 2026 with no recorded
+        # reason; nothing in the code needs it (the only darwin branch picks
+        # `open` to launch a browser), the binaries are cross-compiled on
+        # Ubuntu by GoReleaser, and hosted macOS runners kept queueing past
+        # the 15-minute cancel, blocking merges (TBU-309: 18 zero-step stalls
+        # in 40 runs, 16 on 2026-12-02; Ubuntu 0 in 80). The macOS install
+        # path is still checked after every release by release-smoke.yml.
+        # Kept as a matrix so the check names stay `test (ubuntu-latest, ...)`,
+        # which branch protection requires by name.
+        os: [ubuntu-latest]
         go: ['1.26', '1.27']
     steps:
       - name: Checkout
