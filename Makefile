@@ -116,6 +116,10 @@ sync-schema:
 	@# 512 is the schema default and what the pgcontainer fixtures assume.
 	sed 's/:embedding_dim/512/g' ../openbrain-sharedmemory/sql/schema_postgres.sql \
 	   > internal/native/testdata/schema_postgres.sql
+	@# The opt-in tenant-isolation template has no :embedding_dim; copied as is.
+	@# pg_rls_test.go applies it in its own container (TBU-312).
+	cp ../openbrain-sharedmemory/sql/schema_postgres_rls.sql \
+	   internal/native/testdata/schema_postgres_rls.sql
 	@echo "schema refreshed; rerun 'make pgcontainer' to verify tests still pass"
 
 # Regenerate PICT matrices from .pict source files. CI runs this and
