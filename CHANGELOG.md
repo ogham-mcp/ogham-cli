@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
 
 ## Unreleased
 
+### Fixed
+
+- **`--profile` works with `--sidecar` on `store`, `list` and `search`.** The
+  profile was sent as a tool argument these tools do not take, so every such
+  call failed with "Unexpected keyword argument". The sidecar is now started
+  with `OGHAM_PROFILE` set, as `export` and `import` already did. The live
+  CI job also checks every argument the CLI sends against the server's input
+  schema. (TBU-319)
+
 ### Changed
 
 - **`ogham serve` passes through each sidecar tool's title, annotations and
