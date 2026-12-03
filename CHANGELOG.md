@@ -6,6 +6,33 @@ repo](https://github.com/ogham-mcp/ogham-mcp).
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
 
+## Unreleased
+
+### Changed
+
+- **`ogham serve` passes through each sidecar tool's title, annotations and
+  output schema.** It used to re-expose only the name, description and
+  input schema. `ogham-mcp` on FastMCP 4 titles every tool, and the native
+  Go tools now get titles by the same rule (`store_memory` becomes
+  "Store Memory"), so a client sees one consistent list. (TBU-318)
+
+### Added
+
+- **A CI job runs the Go client against the real Python server**, both the
+  `ogham-mcp` release on PyPI and the public repo's `main`. It checks the
+  negotiated protocol, the tool list and the eight tools the CLI calls by
+  name. The default sidecar command installs whatever `ogham-mcp` PyPI
+  serves, so a server release the CLI cannot talk to now fails CI here
+  first. (TBU-318)
+
+### Compatibility
+
+- Checked against `ogham-mcp` on FastMCP 4.2.6: go-sdk 1.9.0 negotiates MCP
+  2026-07-28 through `server/discover`, and falls back to 2025-11-25 against
+  older servers. `health`, `store`, `list`, `search`, `join`, `export` and
+  `import` all work over `--sidecar`. No change is needed for v0.14.x to
+  keep working.
+
 ## v0.14.2 (2026-12-02)
 
 ### Fixed

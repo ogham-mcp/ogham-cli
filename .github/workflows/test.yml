@@ -64,6 +64,48 @@ jobs:
         # (task #141), add it to COVER_STRICT_PKGS in the Makefile.
         run: make cover
 
+  # TBU-318. The sidecar runs whatever ogham-mcp PyPI serves (the default
+  # command is unpinned), so a server release the Go client cannot talk to
+  # breaks users without any CLI release. The mock-server tests cannot see
+  # that; this runs the real Python server and checks the negotiated
+  # protocol, the tool list, and the tools cmd/ calls by name. Two legs:
+  # what users get today (PyPI) and what they get next (public main).
+  # No database: testdata/serve_no_db.py skips `ogham serve`'s startup checks.
+  sidecar-live:
+    name: sidecar live (${{ matrix.source }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - source: pypi
+            spec: ogham-mcp
+          - source: public-main
+            spec: ogham-mcp @ git+https://github.com/ogham-mcp/ogham-mcp@main
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Go client against the real Python server
+        env:
+          SPEC: ${{ matrix.spec }}
+        run: |
+          # The public-main spec contains spaces and the test splits the
+          # command on whitespace, so install into a venv first.
+          uv venv --python 3.13 "$RUNNER_TEMP/ogham"
+          uv pip install --python "$RUNNER_TEMP/ogham/bin/python" "$SPEC"
+          OGHAM_SIDECAR_LIVE_CMD="$RUNNER_TEMP/ogham/bin/python testdata/serve_no_db.py" \
+            go test ./internal/sidecar/ -run TestLiveSidecar -count=1 -v
+
   # TBU-234. Separate job on purpose: it needs neither Go nor the OS
   # matrix, and running it twice would just double the API calls.
   action-pins:

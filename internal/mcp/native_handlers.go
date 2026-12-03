@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/invopop/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -952,10 +953,24 @@ func RegisterNativeTools(server *mcp.Server, cfg *native.Config) map[string]stru
 	for _, t := range tools {
 		server.AddTool(&mcp.Tool{
 			Name:        t.name,
+			Title:       toolTitle(t.name),
 			Description: t.description,
 			InputSchema: schemaFor(t.schemaProto),
 		}, t.handler)
 		names[t.name] = struct{}{}
 	}
 	return names
+}
+
+// toolTitle derives a display title from a tool name the way FastMCP 4 does
+// for the Python tools ("store_memory" -> "Store Memory"), so native and
+// proxied tools look the same to a client (TBU-318).
+func toolTitle(name string) string {
+	words := strings.Split(name, "_")
+	for i, w := range words {
+		if w != "" {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
 }
