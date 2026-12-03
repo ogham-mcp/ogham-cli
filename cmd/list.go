@@ -78,24 +78,15 @@ func runListNative(ctx context.Context) error {
 }
 
 func runListSidecar(ctx context.Context) error {
-	client, err := connectSidecar(ctx)
+	// list_recent has no profile argument; the sidecar reads it from
+	// OGHAM_PROFILE (TBU-319).
+	client, err := connectSidecarWithProfile(ctx, listProfile)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
 
-	toolArgs := map[string]any{"limit": listLimit}
-	if listProfile != "" {
-		toolArgs["profile"] = listProfile
-	}
-	if listSource != "" {
-		toolArgs["source"] = listSource
-	}
-	if tags := splitCSV(listTags); tags != nil {
-		toolArgs["tags"] = tags
-	}
-
-	result, err := client.CallTool(ctx, "list_recent", toolArgs)
+	result, err := client.CallTool(ctx, "list_recent", listSidecarArgs())
 	if err != nil {
 		return fmt.Errorf("list_recent: %w", err)
 	}
@@ -130,4 +121,17 @@ func init() {
 	_ = listCmd.Flags().MarkHidden("json")
 	_ = listCmd.Flags().MarkHidden("native")
 	rootCmd.AddCommand(listCmd)
+}
+
+// listSidecarArgs builds the list_recent arguments for the --sidecar path.
+// Every key must be in sidecar.CLIToolArgs["list_recent"].
+func listSidecarArgs() map[string]any {
+	toolArgs := map[string]any{"limit": listLimit}
+	if listSource != "" {
+		toolArgs["source"] = listSource
+	}
+	if tags := splitCSV(listTags); tags != nil {
+		toolArgs["tags"] = tags
+	}
+	return toolArgs
 }

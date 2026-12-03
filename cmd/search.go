@@ -81,24 +81,16 @@ func runSearchNative(ctx context.Context, query string) error {
 }
 
 func runSearchSidecar(ctx context.Context, query string) error {
-	client, err := connectSidecar(ctx)
+	// hybrid_search has no profile argument (its `profiles` list widens the
+	// search, a different thing); the sidecar reads the profile from
+	// OGHAM_PROFILE (TBU-319).
+	client, err := connectSidecarWithProfile(ctx, searchProfile)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
 
-	toolArgs := map[string]any{
-		"query": query,
-		"limit": searchLimit,
-	}
-	if tags := splitCSV(searchTags); tags != nil {
-		toolArgs["tags"] = tags
-	}
-	if searchProfile != "" {
-		toolArgs["profile"] = searchProfile
-	}
-
-	result, err := client.CallTool(ctx, "hybrid_search", toolArgs)
+	result, err := client.CallTool(ctx, "hybrid_search", searchSidecarArgs(query))
 	if err != nil {
 		return fmt.Errorf("hybrid_search: %w", err)
 	}
@@ -131,4 +123,14 @@ func init() {
 	_ = searchCmd.Flags().MarkHidden("json")
 	_ = searchCmd.Flags().MarkHidden("native")
 	rootCmd.AddCommand(searchCmd)
+}
+
+// searchSidecarArgs builds the hybrid_search arguments for the --sidecar
+// path. Every key must be in sidecar.CLIToolArgs["hybrid_search"].
+func searchSidecarArgs(query string) map[string]any {
+	toolArgs := map[string]any{"query": query, "limit": searchLimit}
+	if tags := splitCSV(searchTags); tags != nil {
+		toolArgs["tags"] = tags
+	}
+	return toolArgs
 }

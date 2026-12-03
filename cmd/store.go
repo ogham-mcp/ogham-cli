@@ -145,26 +145,15 @@ func runStoreNative(ctx context.Context, content string) error {
 func runStoreSidecar(ctx context.Context, content string) error {
 	noteSidecarFallback("store")
 
-	client, err := connectSidecar(ctx)
+	// store_memory has no profile argument; the sidecar reads it from
+	// OGHAM_PROFILE (TBU-319).
+	client, err := connectSidecarWithProfile(ctx, storeProfile)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
 
-	toolArgs := map[string]any{
-		"content": content,
-	}
-	if tags := splitCSV(storeTags); tags != nil {
-		toolArgs["tags"] = tags
-	}
-	if storeSource != "" {
-		toolArgs["source"] = storeSource
-	}
-	if storeProfile != "" {
-		toolArgs["profile"] = storeProfile
-	}
-
-	result, err := client.CallTool(ctx, "store_memory", toolArgs)
+	result, err := client.CallTool(ctx, "store_memory", storeSidecarArgs(content))
 	if err != nil {
 		return fmt.Errorf("store_memory: %w", err)
 	}
@@ -217,4 +206,17 @@ func init() {
 	_ = storeCmd.Flags().MarkHidden("native")
 	_ = storeCmd.Flags().MarkHidden("native-store-preview")
 	rootCmd.AddCommand(storeCmd)
+}
+
+// storeSidecarArgs builds the store_memory arguments for the --sidecar path.
+// Every key must be in sidecar.CLIToolArgs["store_memory"].
+func storeSidecarArgs(content string) map[string]any {
+	toolArgs := map[string]any{"content": content}
+	if tags := splitCSV(storeTags); tags != nil {
+		toolArgs["tags"] = tags
+	}
+	if storeSource != "" {
+		toolArgs["source"] = storeSource
+	}
+	return toolArgs
 }

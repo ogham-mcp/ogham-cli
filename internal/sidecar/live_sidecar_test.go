@@ -2,10 +2,13 @@ package sidecar
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // TestLiveSidecar speaks MCP to a real Python Ogham server (TBU-318).
@@ -54,23 +57,29 @@ func TestLiveSidecar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	names := map[string]bool{}
+	byName := map[string]*mcp.Tool{}
 	for _, tool := range tools {
-		names[tool.Name] = true
+		byName[tool.Name] = tool
 		if tool.InputSchema == nil {
 			t.Errorf("tool %s has no input schema", tool.Name)
 		}
 	}
 	t.Logf("%d tools listed", len(tools))
-	// The tools the cmd/ package calls on the sidecar by name (grep
-	// `CallTool(ctx, "` in cmd/). A rename on the Python side breaks those
-	// commands, so check them by name, not by count.
-	for _, want := range []string{
-		"export_profile", "health_check", "hybrid_search", "import_memories_tool",
-		"list_recent", "query_join", "store_memory", "store_triple",
-	} {
-		if !names[want] {
-			t.Errorf("sidecar does not list %s", want)
+	// The tools the cmd/ package calls on the sidecar by name, and the
+	// arguments it sends them (CLIToolArgs). A rename of either on the
+	// Python side breaks those commands, and an argument the tool does not
+	// declare fails the whole call (TBU-319), so check both by name.
+	for name, args := range CLIToolArgs {
+		tool, ok := byName[name]
+		if !ok {
+			t.Errorf("sidecar does not list %s", name)
+			continue
+		}
+		props := schemaProperties(t, tool)
+		for _, a := range args {
+			if !props[a] {
+				t.Errorf("%s: the CLI sends %q, which the server's input schema does not declare", name, a)
+			}
 		}
 	}
 
@@ -94,4 +103,26 @@ func TestLiveSidecar(t *testing.T) {
 			t.Errorf("%s returned a tool error: %+v", call.name, res.Content)
 		}
 	}
+}
+
+// schemaProperties returns the property names of a tool's input schema.
+// The client side decodes InputSchema as an untyped value, so round-trip it
+// through JSON rather than assume a concrete type.
+func schemaProperties(t *testing.T, tool *mcp.Tool) map[string]bool {
+	t.Helper()
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatalf("%s: marshal input schema: %v", tool.Name, err)
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("%s: decode input schema: %v", tool.Name, err)
+	}
+	props := map[string]bool{}
+	for k := range schema.Properties {
+		props[k] = true
+	}
+	return props
 }
