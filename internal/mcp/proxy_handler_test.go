@@ -250,3 +250,52 @@ func TestRegisterProxiedTools_ListErrorBubblesUp(t *testing.T) {
 		t.Errorf("error should wrap the underlying cause: %v", err)
 	}
 }
+
+// TBU-318: FastMCP 4 gives every tool a title, and tools carry annotations
+// (readOnlyHint and the like) that clients use to decide what to confirm,
+// plus an output schema. `ogham serve` re-exposes sidecar tools, so it must
+// pass all three through.
+func TestRegisterProxiedTools_ForwardsTitleAndAnnotations(t *testing.T) {
+	objSchema := json.RawMessage(`{"type":"object"}`)
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
+	fake := &fakeSidecar{tools: []*mcp.Tool{{
+		Name: "show_audit_log", Title: "Show Audit Log", Description: "audit",
+		InputSchema: objSchema, Annotations: readOnly,
+		OutputSchema: json.RawMessage(`{"type":"object","properties":{"entries":{"type":"array"}}}`),
+	}}}
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	if _, err := RegisterProxiedTools(context.Background(), server, fake, fake, nil); err != nil {
+		t.Fatalf("RegisterProxiedTools: %v", err)
+	}
+
+	ct, st := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	ss, err := server.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	defer func() { _ = ss.Close() }()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	defer func() { _ = cs.Close() }()
+
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	if len(res.Tools) != 1 {
+		t.Fatalf("want 1 tool, got %d", len(res.Tools))
+	}
+	got := res.Tools[0]
+	if got.Title != "Show Audit Log" {
+		t.Errorf("title = %q, want %q", got.Title, "Show Audit Log")
+	}
+	if got.Annotations == nil || !got.Annotations.ReadOnlyHint {
+		t.Errorf("annotations not forwarded: %+v", got.Annotations)
+	}
+	if got.OutputSchema == nil {
+		t.Error("output schema not forwarded")
+	}
+}

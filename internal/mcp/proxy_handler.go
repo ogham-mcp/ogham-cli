@@ -97,12 +97,19 @@ func RegisterProxiedTools(
 			// is lower-latency + doesn't need the subprocess alive.
 			continue
 		}
-		// Copy minimal fields. The sidecar's schema has already been
-		// negotiated with the Python tool; we re-expose it verbatim.
+		// Re-expose the tool as the sidecar describes it: the schemas go
+		// through verbatim (the raw AddTool path validates neither side;
+		// the Python tool already does), plus the title and annotations a
+		// client uses to present and gate the tool. Not forwarded: _meta,
+		// whose ui:// resource URIs point at resources this server does
+		// not proxy.
 		server.AddTool(&mcp.Tool{
-			Name:        t.Name,
-			Description: t.Description,
-			InputSchema: t.InputSchema,
+			Name:         t.Name,
+			Title:        t.Title,
+			Description:  t.Description,
+			InputSchema:  t.InputSchema,
+			OutputSchema: t.OutputSchema,
+			Annotations:  t.Annotations,
 		}, BuildSidecarProxyHandler(t.Name, caller))
 		proxied = append(proxied, t.Name)
 	}

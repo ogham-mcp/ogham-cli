@@ -1,0 +1,97 @@
+package sidecar
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestLiveSidecar speaks MCP to a real Python Ogham server (TBU-318).
+//
+// The mock-server tests pin the Go side of the contract; this one checks the
+// Go client against whatever ogham-mcp release the sidecar would actually
+// run, so a server upgrade (FastMCP 4, MCP 2026-07-28) that the CLI cannot
+// talk to fails here rather than on a user's machine.
+//
+// Opt-in: set OGHAM_SIDECAR_LIVE_CMD to the server command, e.g.
+//
+//	OGHAM_SIDECAR_LIVE_CMD="uv tool run --python 3.13 --from ogham-mcp[postgres] ogham serve"
+//
+// CI runs testdata/serve_no_db.py instead of `ogham serve`, so no database
+// is needed to negotiate and list. Tool calls run only when DATABASE_URL is
+// set (point it at a scratch database). OGHAM_SIDECAR_EXPECT_PROTOCOL, if
+// set, must equal the negotiated protocol version.
+func TestLiveSidecar(t *testing.T) {
+	cmdline := strings.Fields(os.Getenv("OGHAM_SIDECAR_LIVE_CMD"))
+	if len(cmdline) == 0 {
+		t.Skip("OGHAM_SIDECAR_LIVE_CMD not set; skipping live sidecar test")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	c := New(Options{Command: cmdline[0], Args: cmdline[1:]})
+	if err := c.Connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+
+	c.mu.Lock()
+	init := c.session.InitializeResult()
+	c.mu.Unlock()
+	if init == nil {
+		t.Fatal("no initialize/discover result on the session")
+	}
+	t.Logf("negotiated protocol %s, server %s %s",
+		init.ProtocolVersion, init.ServerInfo.Name, init.ServerInfo.Version)
+	if want := os.Getenv("OGHAM_SIDECAR_EXPECT_PROTOCOL"); want != "" && init.ProtocolVersion != want {
+		t.Errorf("negotiated protocol %q, want %q", init.ProtocolVersion, want)
+	}
+
+	tools, err := c.ListTools(ctx)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range tools {
+		names[tool.Name] = true
+		if tool.InputSchema == nil {
+			t.Errorf("tool %s has no input schema", tool.Name)
+		}
+	}
+	t.Logf("%d tools listed", len(tools))
+	// The tools the cmd/ package calls on the sidecar by name (grep
+	// `CallTool(ctx, "` in cmd/). A rename on the Python side breaks those
+	// commands, so check them by name, not by count.
+	for _, want := range []string{
+		"export_profile", "health_check", "hybrid_search", "import_memories_tool",
+		"list_recent", "query_join", "store_memory", "store_triple",
+	} {
+		if !names[want] {
+			t.Errorf("sidecar does not list %s", want)
+		}
+	}
+
+	if os.Getenv("DATABASE_URL") == "" {
+		t.Log("DATABASE_URL not set; skipping tool calls")
+		return
+	}
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"health_check", map[string]any{}},
+		{"list_recent", map[string]any{"limit": 1}},
+	} {
+		res, err := c.CallTool(ctx, call.name, call.args)
+		if err != nil {
+			t.Errorf("%s: %v", call.name, err)
+			continue
+		}
+		if res.IsError {
+			t.Errorf("%s returned a tool error: %+v", call.name, res.Content)
+		}
+	}
+}
