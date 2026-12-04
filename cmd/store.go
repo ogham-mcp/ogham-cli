@@ -20,6 +20,7 @@ var (
 	storeSource       string
 	storeProfile      string
 	storeNativeDryRun bool
+	storeSupersedes   string
 	// Deprecated no-ops kept so pre-v0.5 scripts don't break:
 	//   --json                     JSON is the default; flag is silent
 	//   --native                   native is the default; flag is silent
@@ -44,7 +45,11 @@ The native Go pipeline (extraction -> parallel embed + search ->
 surprise -> auto-link candidates -> DB write) is the default in v0.5.
 Use --sidecar (or --python) to route through the Python MCP sidecar
 for the full retrieval pipeline and tool-layer enrichment (contradiction
-detection, compression, supersedes).
+detection, compression).
+
+  --supersedes id1,id2  marks the new memory as replacing older ones in the
+             same profile: they stay stored but rank below it. Native path
+             only for now; an unknown id rejects the store before any write.
 
   --dry-run  runs extraction + embed + search but skips the DB write,
              so you can preview what the pipeline would produce before
@@ -78,14 +83,28 @@ detection, compression, supersedes).
 
 		// --sidecar opts out of the native path and routes through the
 		// Python MCP sidecar, which still owns tool-layer enrichment
-		// (contradiction detection, compression, supersedes) that has
+		// (contradiction detection, compression) that has
 		// not been absorbed yet. --legacy is a deprecated alias that
 		// still works but emits a warning in PersistentPreRunE.
+		if err := checkStoreRoute(useSidecar()); err != nil {
+			return err
+		}
 		if useSidecar() {
 			return runStoreSidecar(ctx, content)
 		}
 		return runStoreNative(ctx, content)
 	},
+}
+
+// checkStoreRoute refuses flag combinations the chosen path cannot honour.
+// --supersedes is native-only for now: the released Python store_memory
+// does not declare the argument, and an undeclared argument fails the whole
+// call (TBU-319). Widen this once a released server takes it (TBU-305).
+func checkStoreRoute(sidecar bool) error {
+	if sidecar && strings.TrimSpace(storeSupersedes) != "" {
+		return fmt.Errorf("--supersedes is not supported with --sidecar yet; drop --sidecar to use the native path")
+	}
+	return nil
 }
 
 // runStoreNative runs the v0.5 native orchestrator: extraction, parallel
@@ -104,10 +123,11 @@ func runStoreNative(ctx context.Context, content string) error {
 	}
 
 	res, err := native.Store(ctx, cfg, content, native.StoreOptions{
-		Tags:    splitCSV(storeTags),
-		Source:  storeSource,
-		Profile: profile,
-		DryRun:  storeNativeDryRun,
+		Tags:       splitCSV(storeTags),
+		Source:     storeSource,
+		Profile:    profile,
+		DryRun:     storeNativeDryRun,
+		Supersedes: splitCSV(storeSupersedes),
 	})
 	if err != nil {
 		return fmt.Errorf("native store: %w", err)
@@ -129,6 +149,12 @@ func runStoreNative(ctx context.Context, content string) error {
 	}
 	if res.LinkError != "" {
 		fmt.Printf("  auto-link failed (memory was stored): %s\n", res.LinkError)
+	}
+	if len(res.Supersedes) > 0 {
+		fmt.Printf("  supersedes: %s\n", strings.Join(res.Supersedes, ", "))
+	}
+	for _, f := range res.SupersedeFailed {
+		fmt.Printf("  supersede link to %s failed (memory was stored): %s\n", f.ID, f.Error)
 	}
 	if len(res.LinkedTo) > 0 {
 		fmt.Printf("  linked to %d existing memories:\n", len(res.LinkedTo))
@@ -197,6 +223,8 @@ func init() {
 	storeCmd.Flags().StringVar(&storeTags, "tags", "", "Comma-separated tags (e.g. type:decision,project:foo)")
 	storeCmd.Flags().StringVar(&storeSource, "source", "", "Source label (e.g. claude-code)")
 	storeCmd.Flags().StringVar(&storeProfile, "profile", "", "Profile to store in (defaults to config)")
+	storeCmd.Flags().StringVar(&storeSupersedes, "supersedes", "",
+		"Comma-separated IDs of memories this one replaces (same profile); they stay stored but rank below it")
 	storeCmd.Flags().BoolVar(&storeNativeDryRun, "dry-run", false,
 		"Run extraction + embed + surprise without the DB write. Use to preview the pipeline.")
 	storeCmd.Flags().BoolVar(&storeJSONDeprecated, "json", false, "")

@@ -8,6 +8,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
 
 ## Unreleased
 
+### Added
+
+- **`ogham store --supersedes id1,id2`.** Marks the new memory as replacing
+  older ones in the same profile. Each gets a `contradicts` edge from the new
+  memory with `created_by='caller'` and `reason='explicit_supersede'`, the
+  same row the Python server's `store_memory(supersedes=...)` writes. Search
+  already ranks the older end of such an edge last, so the old memory stays
+  stored but stops answering as if it were current. A malformed ID, or one not
+  found in the profile, rejects the store before anything is embedded or
+  written; `--dry-run` checks the IDs too. If an edge fails after the memory
+  is stored, the result lists it in `supersede_failed`. Works on the
+  Postgres and Supabase backends. Not available with `--sidecar` yet: the
+  released Python server does not take the argument, and sending it would
+  fail the whole call.
+
 ### Fixed
 
 - **`--profile` works with `--sidecar` on `store`, `list` and `search`.** The
