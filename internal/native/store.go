@@ -60,6 +60,11 @@ type StoreOptions struct {
 	// This mirrors Python's service.py behaviour where metadata carries
 	// the language signal end-to-end.
 	Metadata map[string]any
+	// Supersedes names memories in the same profile that this one replaces
+	// (TBU-305). Each gets a caller `contradicts` edge from the new memory,
+	// which search demotes. A malformed, missing or other-profile id fails
+	// the store before anything is embedded or written.
+	Supersedes []string
 }
 
 // StoreResult is returned by Store. ID is empty when DryRun=true.
@@ -75,10 +80,14 @@ type StoreResult struct {
 	// LinkError is set when the memory was written but auto-linking failed.
 	// The store still succeeds -- failing it would make the caller retry and
 	// write a duplicate -- but the failure is reported, not swallowed.
-	LinkError string         `json:"link_error,omitempty"`
-	Elapsed   time.Duration  `json:"elapsed"`
-	DryRun    bool           `json:"dry_run,omitempty"`
-	Metadata  map[string]any `json:"metadata,omitempty"`
+	LinkError string `json:"link_error,omitempty"`
+	// Supersedes lists the caller edges written; present (possibly empty)
+	// whenever StoreOptions.Supersedes was set, like the Python response.
+	Supersedes      []string           `json:"supersedes,omitzero"`
+	SupersedeFailed []SupersedeFailure `json:"supersede_failed,omitempty"`
+	Elapsed         time.Duration      `json:"elapsed"`
+	DryRun          bool               `json:"dry_run,omitempty"`
+	Metadata        map[string]any     `json:"metadata,omitempty"`
 }
 
 // AutoLink is an edge the store actually wrote to memory_relationships
@@ -141,6 +150,23 @@ func Store(ctx context.Context, cfg *Config, content string, opts StoreOptions) 
 	}
 	if profile == "" {
 		profile = "default"
+	}
+
+	// Supersede targets are checked before any embedding spend or write
+	// (TBU-305). A dry run checks them too: the lookup is read-only, and a
+	// preview that hides a bad id is not a preview.
+	supersedes, err := normalizeSupersedes(opts.Supersedes)
+	if err != nil {
+		return nil, fmt.Errorf("native store: %w", err)
+	}
+	if len(supersedes) > 0 {
+		backend, err := cfg.ResolveBackend()
+		if err != nil {
+			return nil, fmt.Errorf("native store: %w", err)
+		}
+		if err := checkSupersedesExist(ctx, cfg, backend, profile, supersedes); err != nil {
+			return nil, fmt.Errorf("native store: %w", err)
+		}
 	}
 
 	embedder, err := NewEmbedder(cfg)
@@ -271,6 +297,10 @@ func Store(ctx context.Context, cfg *Config, content string, opts StoreOptions) 
 	}
 
 	finishStore(ctx, cfg, backend, result, embedding, opts.Source, embedder.Name())
+	if len(supersedes) > 0 {
+		result.Supersedes, result.SupersedeFailed = writeSupersedeEdges(
+			ctx, cfg, backend, result.ID, profile, opts.Source, supersedes)
+	}
 
 	result.Elapsed = time.Since(start)
 	return result, nil

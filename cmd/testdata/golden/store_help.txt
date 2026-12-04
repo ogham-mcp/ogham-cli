@@ -10,7 +10,11 @@ The native Go pipeline (extraction -> parallel embed + search ->
 surprise -> auto-link candidates -> DB write) is the default in v0.5.
 Use --sidecar (or --python) to route through the Python MCP sidecar
 for the full retrieval pipeline and tool-layer enrichment (contradiction
-detection, compression, supersedes).
+detection, compression).
+
+  --supersedes id1,id2  marks the new memory as replacing older ones in the
+             same profile: they stay stored but rank below it. Native path
+             only for now; an unknown id rejects the store before any write.
 
   --dry-run  runs extraction + embed + search but skips the DB write,
              so you can preview what the pipeline would produce before
@@ -20,11 +24,12 @@ Usage:
   ogham store [content] [flags]
 
 Flags:
-      --dry-run          Run extraction + embed + surprise without the DB write. Use to preview the pipeline.
-  -h, --help             help for store
-      --profile string   Profile to store in (defaults to config)
-      --source string    Source label (e.g. claude-code)
-      --tags string      Comma-separated tags (e.g. type:decision,project:foo)
+      --dry-run             Run extraction + embed + surprise without the DB write. Use to preview the pipeline.
+  -h, --help                help for store
+      --profile string      Profile to store in (defaults to config)
+      --source string       Source label (e.g. claude-code)
+      --supersedes string   Comma-separated IDs of memories this one replaces (same profile); they stay stored but rank below it
+      --tags string         Comma-separated tags (e.g. type:decision,project:foo)
 
 Global Flags:
       --python          Alias for --sidecar
