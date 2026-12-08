@@ -236,6 +236,29 @@ func (o *Outbox) Drain(ctx context.Context, handler Handler) (DrainStats, error)
 	return stats, nil
 }
 
+// ReadAll returns every live record, oldest first, without removing
+// anything. Malformed files are skipped (Drain quarantines them).
+func (o *Outbox) ReadAll() ([]*Record, error) {
+	entries, err := os.ReadDir(o.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("outbox: read dir: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == liveExtension {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	out := make([]*Record, 0, len(names))
+	for _, n := range names {
+		if rec, rerr := readRecord(filepath.Join(o.Dir, n)); rerr == nil {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
 // readRecord loads one .jsonl file and parses its single line.
 func readRecord(path string) (*Record, error) {
 	// #nosec G304 -- path comes from the drainer's glob over o.Dir, not

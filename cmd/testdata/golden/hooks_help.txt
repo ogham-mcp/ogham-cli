@@ -5,7 +5,7 @@ Usage:
 
 Available Commands:
   install     Detect AI client and install hooks configuration
-  run         Run a hook event (session-start, post-tool, drain, inscribe, recall)
+  run         Run a hook event (session-start, post-tool, buffer, session-end, drain, inscribe, recall)
   status      Show installed hooks, the outbox queue depth, and any stale wiring
   uninstall   Remove ogham hook entries from the client's settings
 
