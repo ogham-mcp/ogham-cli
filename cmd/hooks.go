@@ -357,6 +357,29 @@ func oghamHookCommandFor(binPath, verb string) string {
 // reader, a skill, or a future plugin -- see the superpowers-memory
 // bridge spec §4.3 for the signal-gated + staged + distilled pattern
 // the verb is designed to compose with).
+// sessionBufferMatcher scopes the TBU-302 buffer to Bash. It is a
+// separate entry from post-tool on purpose: Bash reaches `buffer`,
+// which only writes local disk, never `post-tool`, which stores.
+const sessionBufferMatcher = "Bash"
+
+// buildSessionBufferHookSet returns the TBU-302 entries `hooks install`
+// adds beside buildOghamHookSet's. PostToolUse is listed again because
+// a second matcher block is how Claude Code scopes one event to two
+// verbs.
+func buildSessionBufferHookSet(binPath string) map[string]map[string]any {
+	entry := func(matcher, verb string) map[string]any {
+		return map[string]any{
+			"matcher": matcher,
+			"hooks":   []map[string]string{{"type": "command", "command": oghamHookCommandFor(binPath, verb)}},
+		}
+	}
+	return map[string]map[string]any{
+		"PostToolUse":        entry(sessionBufferMatcher, "buffer"),
+		"PostToolUseFailure": entry(sessionBufferMatcher, "buffer"),
+		"SessionEnd":         entry("", "session-end"),
+	}
+}
+
 func buildOghamHookSet(apiKey, binPath string) map[string]map[string]any {
 	_ = apiKey // parameter kept for ABI compat; see doc comment.
 	return map[string]map[string]any{
@@ -495,7 +518,7 @@ var hooksCmd = &cobra.Command{
 
 var hooksRunCmd = &cobra.Command{
 	Use:   "run [event]",
-	Short: "Run a hook event (session-start, post-tool, drain, inscribe, recall)",
+	Short: "Run a hook event (session-start, post-tool, buffer, session-end, drain, inscribe, recall)",
 	Long: `Run a lifecycle hook event.
 
 Routing (v0.9):
@@ -507,6 +530,13 @@ Routing (v0.9):
   - Gateway is the legacy synchronous path. --gateway forces it for
     any event, useful only for installs that still have a working
     gateway api_key in config.toml.
+
+Session buffer (TBU-302): buffer captures Bash calls (successes via
+PostToolUse, failures via PostToolUseFailure) into a per-session
+directory under <cache>/ogham/sessions. session-end (SessionEnd) runs
+two keep rules -- a failure followed by its fix, or the same failure
+repeated -- queues the survivors as memories, and deletes the buffer.
+Raw commands never reach the store; most sessions keep nothing.
 
 Draining (#51): session-start no longer ships the queue
 inline. It spawns a detached ` + "`hooks run drain`" + ` child and returns
@@ -559,6 +589,15 @@ the inscribe verb reshape.`,
 			return err
 		}
 
+		// TBU-302 verbs work on local disk only, so they run whatever
+		// backend is (or is not) configured.
+		switch event {
+		case "buffer":
+			return runBuffer(input, profile)
+		case "session-end":
+			return runSessionEnd(input, profile, os.Stderr)
+		}
+
 		// Decide routing: native (Supabase / Postgres direct) wins by
 		// default; --gateway flips back to the legacy gateway path.
 		nativeCfg, nativeReady := loadNativeIfReady(profile)
@@ -567,6 +606,7 @@ the inscribe verb reshape.`,
 		switch event {
 		case "session-start":
 			if useNative {
+				sweepIdleSessions(profile, os.Stderr)
 				return runNativeSessionStart(ctx, nativeCfg, input, profile, mode, drainBatch)
 			}
 			return runGatewaySessionStart(ctx, input, profile)
@@ -581,6 +621,7 @@ the inscribe verb reshape.`,
 				return fmt.Errorf(
 					"hooks drain: no native database backend configured (set SUPABASE_URL+SUPABASE_KEY or DATABASE_URL in ~/.ogham/config.env); the outbox is only used by the native post-tool path")
 			}
+			sweepIdleSessions(profile, os.Stderr)
 			return runNativeDrain(ctx, nativeCfg, profile, drainBatch)
 
 		case "recall":
@@ -614,7 +655,7 @@ the inscribe verb reshape.`,
 			return runGatewayPostTool(ctx, input, profile)
 
 		default:
-			return fmt.Errorf("unknown hook event: %s (use session-start, post-tool, drain, inscribe, or recall)", event)
+			return fmt.Errorf("unknown hook event: %s (use session-start, post-tool, buffer, session-end, drain, inscribe, or recall)", event)
 		}
 	},
 }
@@ -762,6 +803,10 @@ type toolOutcome struct {
 	Known bool
 	// Failed mirrors the payload's is_error. Meaningless unless Known.
 	Failed bool
+	// Interrupted is a PostToolUseFailure the user caused (Esc / Ctrl-C).
+	// Known and Failed are false for it: stopping a command is not the
+	// command failing.
+	Interrupted bool
 }
 
 // readToolOutcome derives the outcome of a tool call from the hook
@@ -783,7 +828,19 @@ type toolOutcome struct {
 //
 // The response body is read for is_error and then discarded. It is
 // never returned, so it cannot reach memory content (#26 finding 1).
+//
+// Rule 3 (TBU-302): Claude Code never sends a failed call to
+// PostToolUse. Failures arrive on PostToolUseFailure, whose payload has
+// an `error` string and no tool_response at all, so the event name is
+// the outcome. The 2026-12-04 dry run captured 0 failures in 169 Bash
+// calls before this was known.
 func readToolOutcome(input map[string]any) toolOutcome {
+	if ev, _ := input["hook_event_name"].(string); ev == "PostToolUseFailure" {
+		if interrupted, _ := input["is_interrupt"].(bool); interrupted {
+			return toolOutcome{Interrupted: true}
+		}
+		return toolOutcome{Known: true, Failed: true}
+	}
 	for _, k := range []string{"tool_response", "response", "tool_output", "output"} {
 		v, ok := input[k]
 		if !ok {
@@ -1223,10 +1280,12 @@ func installClaudeCodeHooks(replacePython bool) error {
 	binPath := oghamBinaryPath()
 	oghamHooks := buildOghamHookSet("", binPath)
 
-	for event, hookEntry := range oghamHooks {
-		existing, _ := hooks[event].([]any)
-		existing = append(existing, hookEntry)
-		hooks[event] = existing
+	for _, set := range []map[string]map[string]any{oghamHooks, buildSessionBufferHookSet(binPath)} {
+		for event, hookEntry := range set {
+			existing, _ := hooks[event].([]any)
+			existing = append(existing, hookEntry)
+			hooks[event] = existing
+		}
 	}
 
 	settings["hooks"] = hooks
@@ -1244,6 +1303,7 @@ func installClaudeCodeHooks(replacePython bool) error {
 	fmt.Printf("Claude Code hooks installed to %s\n", path)
 	fmt.Printf("  Binary: %s\n", binPath)
 	fmt.Printf("  Events: SessionStart, PostToolUse (matcher: %s), PostCompact (recall)\n", defaultPostToolMatcher)
+	fmt.Printf("  Session buffer: PostToolUse + PostToolUseFailure (matcher: %s) -> buffer, SessionEnd -> session-end\n", sessionBufferMatcher)
 	fmt.Println("  PostToolUse runs natively against your local backend -- no gateway api_key required.")
 	if removed > 0 {
 		fmt.Printf("  Cleaned %d stale ogham hook entr%s from previous install.\n",

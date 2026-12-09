@@ -26,6 +26,21 @@ type Record struct {
 	SessionID string `json:"session_id,omitempty"`
 	ToolName  string `json:"tool_name,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
+
+	// Outcome is set only on session-buffer records (TBU-302), which
+	// the keep rules read and the main drainer never sees. Additive and
+	// omitempty, so schema_version stays 1 and older readers ignore it.
+	Outcome *Outcome `json:"outcome,omitempty"`
+}
+
+// Outcome is what the session distiller needs about one Bash call.
+// It never holds tool output: ErrorClass is a fixed label and MatchKey
+// is a hash (see filters.ErrorClass and distill.MatchKey).
+type Outcome struct {
+	Failed      bool   `json:"failed"`
+	Interrupted bool   `json:"interrupted,omitempty"`
+	ErrorClass  string `json:"error_class,omitempty"`
+	MatchKey    string `json:"match_key,omitempty"`
 }
 
 // CurrentSchemaVersion is the schema version we serialize today.
