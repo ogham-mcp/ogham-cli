@@ -680,6 +680,9 @@ func BuildNativeSwitchProfileHandler(cfg *native.Config) mcp.ToolHandler {
 		// sentinel on their next Load(), which keeps the two surfaces
 		// in lockstep.
 		cfg.Profile = args.Profile
+		// SessionProfile outranks $OGHAM_PROFILE and the sentinel, so the
+		// switch holds for this session even when the env var is set (TBU-341).
+		cfg.SessionProfile = strings.TrimSpace(args.Profile)
 		return jsonResult(map[string]any{
 			"status":  "switched",
 			"old":     old,

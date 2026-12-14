@@ -265,6 +265,25 @@ func TestSwitchProfileHandler_UpdatesCfgInProcess(t *testing.T) {
 	}
 }
 
+func TestSwitchProfileHandler_WinsOverOghamProfileEnv(t *testing.T) {
+	// TBU-341: with OGHAM_PROFILE set, the switch used to report success and
+	// leave ActiveProfile on the env value.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("OGHAM_PROFILE", "from-env")
+	cfg := &native.Config{Profile: "old"}
+	h := BuildNativeSwitchProfileHandler(cfg)
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+		Arguments: json.RawMessage(`{"profile":"session"}`),
+	}}
+	res, err := h(context.Background(), req)
+	if err != nil || res.IsError {
+		t.Fatalf("handler failed: err=%v res=%+v", err, res)
+	}
+	if got := native.ActiveProfile(cfg); got != "session" {
+		t.Errorf("after switch with OGHAM_PROFILE set: want session, got %q", got)
+	}
+}
+
 func TestCurrentProfileHandler_ReadsActiveResolution(t *testing.T) {
 	// Empty args + nil cfg still returns a result -- the handler walks
 	// the precedence chain and lands on "default" as the terminal

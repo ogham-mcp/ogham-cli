@@ -36,15 +36,23 @@ func SentinelPath() string {
 // ActiveProfile returns the profile to use for tool calls. Precedence,
 // highest first:
 //
-//  1. $OGHAM_PROFILE env var
-//  2. ~/.ogham/active_profile sentinel file
-//  3. cfg.Profile (loaded from TOML / applyEnv)
-//  4. "default"
+//  1. cfg.SessionProfile (an MCP switch_profile call in this process)
+//  2. $OGHAM_PROFILE env var
+//  3. ~/.ogham/active_profile sentinel file
+//  4. cfg.Profile (loaded from TOML / applyEnv)
+//  5. "default"
+//
+// The in-session switch is the most specific intent, so it wins. Ranked
+// below the env var, switch_profile reported "switched" and changed nothing
+// whenever OGHAM_PROFILE was set (TBU-341). Same order as the Python server.
 //
 // A cfg of nil is tolerated for callers that only have a HOME-scoped
 // view (the CLI `ogham profile current` command, for example, doesn't
 // need the full config to answer the question).
 func ActiveProfile(cfg *Config) string {
+	if cfg != nil && cfg.SessionProfile != "" {
+		return cfg.SessionProfile
+	}
 	if env := strings.TrimSpace(os.Getenv(activeProfileEnv)); env != "" {
 		return env
 	}

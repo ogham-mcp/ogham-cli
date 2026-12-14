@@ -26,6 +26,10 @@ type Config struct {
 	Embedding Embedding `toml:"embedding"`
 	Profile   string    `toml:"profile"`
 	Hooks     Hooks     `toml:"hooks"`
+	// SessionProfile is set by the MCP switch_profile tool for the life of
+	// this process. Never read from or written to TOML. It outranks every
+	// other source in ActiveProfile (TBU-341).
+	SessionProfile string `toml:"-"`
 }
 
 // Hooks holds opt-in switches for hook capture. Zero value = defaults.
