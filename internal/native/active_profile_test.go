@@ -158,3 +158,22 @@ func TestActiveProfile_CorruptSentinelFallsThrough(t *testing.T) {
 		t.Errorf("whitespace-only sentinel: want toml-baseline, got %q", got)
 	}
 }
+
+// TBU-341: an explicit switch in this session wins over $OGHAM_PROFILE and
+// the sentinel. Ranked below them, the MCP switch_profile tool answered
+// "switched" and the profile stayed put whenever OGHAM_PROFILE was set.
+func TestActiveProfile_SessionSwitchWinsOverEverything(t *testing.T) {
+	fakeHome(t)
+	if err := SwitchProfile("sentinel-value"); err != nil {
+		t.Fatalf("SwitchProfile: %v", err)
+	}
+	t.Setenv(activeProfileEnv, "env-override")
+	cfg := &Config{Profile: "toml-baseline", SessionProfile: "session"}
+	if got := ActiveProfile(cfg); got != "session" {
+		t.Errorf("session switch set: want session, got %q", got)
+	}
+	cfg.SessionProfile = ""
+	if got := ActiveProfile(cfg); got != "env-override" {
+		t.Errorf("no session switch: want env-override, got %q", got)
+	}
+}
