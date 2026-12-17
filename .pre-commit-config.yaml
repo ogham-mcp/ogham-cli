@@ -69,7 +69,11 @@ repos:
         # "command-line-arguments"` before scanning a single file, which
         # means the hook was passing by not running. Verified against the
         # tree at the time of the bump: 0 issues, 33 nosec annotations.
-        entry: go run github.com/securego/gosec/v2/cmd/gosec@v2.29.0 -quiet -exclude=G104 ./...
+        #
+        # Bumped v2.29.0 -> v2.30.0 on 2026-12-17 to match the version
+        # installed locally. Verified against main 7bb695b: 0 issues,
+        # 35 nosec annotations.
+        entry: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet -exclude=G104 ./...
         language: system
         types: [go]
         pass_filenames: false
