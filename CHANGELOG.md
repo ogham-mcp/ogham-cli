@@ -6,10 +6,29 @@ repo](https://github.com/ogham-mcp/ogham-mcp).
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
 
-## Unreleased
+## v0.15.0 (2026-12-17)
+
+Bash capture in the hooks is back, this time through a per-session buffer
+that keeps only failures worth remembering. `ogham store` can mark older
+memories as replaced, and an in-session `switch_profile` now sticks.
 
 ### Added
 
+- **Bash capture through a per-session buffer, distilled at session end.**
+  `hooks install` now adds `PostToolUse(Bash)`, `PostToolUseFailure(Bash)`
+  and `SessionEnd` hooks. Bash calls are written to a buffer on local disk,
+  not to the store. When the session ends, two rules run over the buffer and
+  only what they keep is queued as a memory: a command that failed for a
+  known reason and then succeeded within 30 minutes in the same directory,
+  and a command that failed for a known reason at least twice without being
+  fixed. Most sessions keep nothing. Failures arrive on
+  `PostToolUseFailure`, so the outcome is now read from the hook event name.
+  Stderr never leaves the hook process: it is reduced to a fixed label such
+  as `usage error` or `command not found`, and a failure with no known cause
+  (only `exit N`) is not kept. A buffer is claimed by atomic rename, so
+  two terminals cannot store the same session twice, and buffers idle for 24
+  hours are swept. Re-run `ogham hooks install` to pick up the new hooks.
+  (TBU-302, #86)
 - **`ogham store --supersedes id1,id2`.** Marks the new memory as replacing
   older ones in the same profile. Each gets a `contradicts` edge from the new
   memory with `created_by='caller'` and `reason='explicit_supersede'`, the
@@ -21,16 +40,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
   is stored, the result lists it in `supersede_failed`. Works on the
   Postgres and Supabase backends. Not available with `--sidecar` yet: the
   released Python server does not take the argument, and sending it would
-  fail the whole call.
+  fail the whole call. (TBU-305, #85)
+- **A CI job runs the Go client against the real Python server**, both the
+  `ogham-mcp` release on PyPI and the public repo's `main`. It checks the
+  negotiated protocol, the tool list and the eight tools the CLI calls by
+  name. The default sidecar command installs whatever `ogham-mcp` PyPI
+  serves, so a server release the CLI cannot talk to now fails CI here
+  first. (TBU-318, #83)
 
 ### Fixed
 
+- **An MCP `switch_profile` now wins over `OGHAM_PROFILE`.** With the
+  variable set, the tool answered "switched" and the profile stayed on the
+  environment value. The profile order is now: in-session switch, then
+  `OGHAM_PROFILE`, then `~/.ogham/active_profile`, then the config file,
+  then `default`. This is the same order as the Python server. The sentinel
+  file is still written, so later CLI runs see the switch. (TBU-341, #89)
 - **`--profile` works with `--sidecar` on `store`, `list` and `search`.** The
   profile was sent as a tool argument these tools do not take, so every such
   call failed with "Unexpected keyword argument". The sidecar is now started
   with `OGHAM_PROFILE` set, as `export` and `import` already did. The live
   CI job also checks every argument the CLI sends against the server's input
-  schema. (TBU-319)
+  schema. (TBU-319, #84)
 
 ### Changed
 
@@ -38,16 +69,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), loosely.
   output schema.** It used to re-expose only the name, description and
   input schema. `ogham-mcp` on FastMCP 4 titles every tool, and the native
   Go tools now get titles by the same rule (`store_memory` becomes
-  "Store Memory"), so a client sees one consistent list. (TBU-318)
+  "Store Memory"), so a client sees one consistent list. (TBU-318, #83)
 
-### Added
+### Dependencies
 
-- **A CI job runs the Go client against the real Python server**, both the
-  `ogham-mcp` release on PyPI and the public repo's `main`. It checks the
-  negotiated protocol, the tool list and the eight tools the CLI calls by
-  name. The default sidecar command installs whatever `ogham-mcp` PyPI
-  serves, so a server release the CLI cannot talk to now fails CI here
-  first. (TBU-318)
+- `github.com/charmbracelet/huh` 1.0.0 -> 1.0.1. (#82)
+
+### CI
+
+- The test matrix runs on Ubuntu only. Hosted macOS runners kept queueing
+  past the 15-minute cancel and blocked merges; release binaries are
+  cross-compiled on Ubuntu, and the release smoke job still installs the
+  published binary on macOS after every release. The stalled-job retry
+  workflow now checks out the repo, so it runs. (TBU-309, #81)
+- gosec, pinned in the pre-commit hook and `make security-scan`, is now
+  v2.30.0 (was v2.29.0). The tree scans clean on both. (#90)
 
 ### Compatibility
 
